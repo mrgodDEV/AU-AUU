@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>El Au Auu — Juego</title>
+  <style>
+    :root{--bg:#0b1020;--panel:#ffffff10;--text:#e8f0ff}
+    html,body{height:100%;margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial}
+    body{background:linear-gradient(180deg,#071028 0%, #0b1730 100%);display:flex;align-items:center;justify-content:center;color:var(--text)}
+    .wrap{width:900px;max-width:95vw;padding:18px}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+    h1{font-size:20px;margin:0}
+    .panel{background:var(--panel);padding:10px;border-radius:10px;backdrop-filter: blur(6px)}
+    #gameCanvas{display:block;background:#112033;border-radius:8px;width:100%;height:520px}
+    .controls{margin-top:8px;display:flex;gap:10px;align-items:center}
+    .btn{background:#ffffff12;border:1px solid #ffffff20;padding:6px 10px;border-radius:8px;cursor:pointer}
+    .status{font-size:14px}
+    footer{margin-top:10px;font-size:13px;color:#bcd}
+    @media (max-width:600px){#gameCanvas{height:420px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>El Au Auu — el lobo come manzanas 🐺🍎</h1>
+      <div class="panel status">Puntuación: <span id="score">0</span></div>
+    </header>
+
+    <canvas id="gameCanvas" width="800" height="520"></canvas>
+
+    <div class="controls">
+      <div class="panel" style="flex:1">
+        <strong>Controles</strong>
+        <div>Flechas ↑↓←→ o WASD para mover al lobo</div>
+        <div>Presiona <kbd>R</kbd> para reiniciar</div>
+      </div>
+      <div>
+        <button id="pauseBtn" class="btn">Pausar</button>
+        <button id="restartBtn" class="btn">Reiniciar</button>
+      </div>
+    </div>
+
+    <footer>
+      Objetivo: mueve al lobo 🐺 y come tantas manzanas 🍎 como puedas. Cada manzana suma 1 punto.
+    </footer>
+  </div>
+
+  <script>
+    // Juego: El Au Auu
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const restartBtn = document.getElementById('restartBtn');
+
+    // Ajustes
+    const W = canvas.width; const H = canvas.height;
+    const wolfEmoji = '🐺';
+    const appleEmoji = '🍎';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // Estado del juego
+    let keys = {};
+    let apples = [];
+    let score = 0;
+    let lastSpawn = 0;
+    let spawnInterval = 1100; // ms
+    let running = true;
+
+    const wolf = {
+      x: W/2,
+      y: H/2,
+      size: 56, // tamaño de fuente para emoji
+      speed: 240 // px por segundo
+    };
+
+    // Manejo de teclado
+    window.addEventListener('keydown', e => {
+      keys[e.key.toLowerCase()] = true;
+      if (e.key.toLowerCase() === 'r') restart();
+      if (e.key === 'Escape') running = false;
+    });
+    window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+    // Botones
+    pauseBtn.addEventListener('click', () => { running = !running; pauseBtn.textContent = running ? 'Pausar' : 'Continuar'; });
+    restartBtn.addEventListener('click', restart);
+
+    function restart(){
+      apples = [];
+      score = 0;
+      scoreEl.textContent = score;
+      wolf.x = W/2; wolf.y = H/2;
+      lastSpawn = performance.now();
+      running = true;
+      pauseBtn.textContent = 'Pausar';
+    }
+
+    // Crea una manzana en posición aleatoria dentro del área
+    function spawnApple(){
+      const margin = 40;
+      const x = Math.random()*(W-2*margin)+margin;
+      const y = Math.random()*(H-2*margin)+margin;
+      const apple = {x,y,size:42, born: performance.now()};
+      apples.push(apple);
+    }
+
+    // Colisión simple: distancia entre centros
+    function checkCollision(aX,aY,aSize,bX,bY,bSize){
+      const dx = aX-bX; const dy = aY-bY;
+      const dist = Math.sqrt(dx*dx+dy*dy);
+      return dist < (aSize/2 + bSize/2) * 0.8; // factor para que se "toquen"
+    }
+
+    // Dibuja fondo, lobo y manzanas
+    function draw(){
+      // fondo
+      ctx.clearRect(0,0,W,H);
+      // un brillo suave tipo escena nocturna
+      const g = ctx.createLinearGradient(0,0,0,H);
+      g.addColorStop(0,'#07182a'); g.addColorStop(1,'#081226');
+      ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+
+      // Dibuja manzanas
+      ctx.font = '42px sans-serif';
+      apples.forEach(a => {
+        ctx.fillText(appleEmoji, a.x, a.y + 4);
+      });
+
+      // Dibuja lobo (más grande)
+      ctx.font = wolf.size + 'px sans-serif';
+      ctx.fillText(wolfEmoji, wolf.x, wolf.y + 6);
+
+      // indicador simple en esquina
+      ctx.fillStyle = '#ffffff66';
+      ctx.font = '14px monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('Manzanas existentes: ' + apples.length, 12, 18);
+      ctx.textAlign = 'center';
+    }
+
+    // Actualiza la posición del lobo según teclas
+    function update(dt){
+      let vx = 0, vy = 0;
+      if (keys['arrowleft'] || keys['a']) vx = -1;
+      if (keys['arrowright'] || keys['d']) vx = 1;
+      if (keys['arrowup'] || keys['w']) vy = -1;
+      if (keys['arrowdown'] || keys['s']) vy = 1;
+      // normalizar movimiento diagonal
+      if (vx !== 0 && vy !== 0){ vx *= Math.SQRT1_2; vy *= Math.SQRT1_2; }
+      wolf.x += vx * wolf.speed * dt;
+      wolf.y += vy * wolf.speed * dt;
+      // límites
+      const margin = 24;
+      wolf.x = Math.max(margin, Math.min(W-margin, wolf.x));
+      wolf.y = Math.max(margin, Math.min(H-margin, wolf.y));
+
+      // chequea colisiones con manzanas
+      for (let i = apples.length-1; i >= 0; i--){
+        const a = apples[i];
+        if (checkCollision(wolf.x, wolf.y, wolf.size, a.x, a.y, a.size)){
+          apples.splice(i,1);
+          score += 1;
+          scoreEl.textContent = score;
+          // efecto visual pequeño: aumenta tamaño del lobo brevemente
+          wolf.size = 66;
+          setTimeout(()=>{ wolf.size = 56; }, 200);
+        }
+      }
+
+      // eliminar manzanas viejas (por si)
+      const now = performance.now();
+      apples = apples.filter(a => now - a.born < 20000); // 20s
+    }
+
+    // Bucle principal
+    let last = performance.now();
+    function loop(now){
+      const dt = (now - last)/1000; last = now;
+
+      if (running){
+        // spawn
+        if (now - lastSpawn > spawnInterval){ spawnApple(); lastSpawn = now; }
+        update(dt);
+        draw();
+      } else {
+        // dibujar pausa
+        ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(0,0,W,H);
+        ctx.fillStyle = '#fff'; ctx.font = '28px sans-serif'; ctx.fillText('Pausado - pulsa "Continuar"', W/2, H/2);
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    // Iniciar con unas cuantas manzanas
+    for (let i=0;i<3;i++) spawnApple();
+    lastSpawn = performance.now();
+    requestAnimationFrame(loop);
+
+    // Ajuste de tamaño responsivo: escala canvas para mantenerse nítido
+    function fitCanvas(){
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = rect.width / canvas.width;
+      const scaleY = rect.height / canvas.height;
+      // no cambiar medidas de dibujo internas; solo CSS escala
+    }
+    window.addEventListener('resize', fitCanvas);
+
+  </script>
+  <audio id="bgMusic" autoplay loop>
+    <source src="Splashing Around - The Green Orbs.mp3" type="audio/mpeg">
+  </audio>
+
+  <script>
+    // intentar iniciar música (algunos navegadores requieren interacción)
+    const music = document.getElementById('bgMusic');
+    document.addEventListener('click', ()=>{
+      if(music.paused){ music.play().catch(()=>{}); }
+    });
+  </script>
+</body>
+</html>
